@@ -1,0 +1,17 @@
+# 本地数据、课表与导出文件
+*.xlsx
+*.xls
+*.csv
+*.db
+*.sqlite*
+*.backup
+backup/
+backups/
+exports/
+
+# 本地环境与系统文件
+.env
+.env.*
+.DS_Store
+Thumbs.db
+node_modules/
