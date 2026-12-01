@@ -13,7 +13,7 @@ let state, page='class', currentClass='', currentTeacher='', modalState=null;
 try { const v=localStorage.getItem(KEY); state=v?JSON.parse(v):null; if(!state||!Array.isArray(state.classes)||!Array.isArray(state.teachers)||!Array.isArray(state.lessons)) throw 0; } catch(e) { state=null; }
 if(!state) state={classes:INITIAL.map(name=>({id:id(),name})),teachers:[],lessons:[]};
 currentClass=state.classes[0]?.id||''; currentTeacher=state.teachers[0]?.id||'';
-function save(){try{localStorage.setItem(KEY,JSON.stringify(state));document.getElementById('saved').textContent='已自动保存'}catch(e){alert('保存失败，请检查浏览器存储空间，并尽快导出备份。')}}
+function save(){try{window.TimetableEditLog?.record(state,localStorage.getItem(KEY));localStorage.setItem(KEY,JSON.stringify(state));document.getElementById('saved').textContent='已自动保存';window.TimetableCloud?.onChange()}catch(e){alert('保存失败，请检查浏览器存储空间，并尽快导出备份。')}}
 function classBy(k){return state.classes.find(x=>x.id===k)}
 function teacherBy(k){return state.teachers.find(x=>x.id===k)}
 function lessonsFor(c,d,p){return state.lessons.filter(x=>x.classId===c&&x.day===d&&x.period===p)}
@@ -68,9 +68,9 @@ function summary(view){
 function render(){
  document.querySelectorAll('.nav-btn').forEach(b=>b.classList.toggle('active',b.dataset.page===page));let content=document.getElementById('content');
  if(page==='class'){
-  top('班级 / 1v1 课表','点击格子安排课程；按住 Control 拖动可复制，停留在班级标签可切换');
+  top('班级 / 1v1 课表','拖动班级标签可排序；按住 Control 拖动课程可复制，停留在班级标签可切换');
   if(!classBy(currentClass))currentClass=state.classes[0]?.id||'';
-  content.innerHTML=`<section class="card"><div class="tabs">${state.classes.map(c=>`<button class="tab ${c.id===currentClass?'active':''}" data-class="${esc(c.id)}">${esc(c.name)}</button>`).join('')}</div><div class="toolbar sectionbar"><strong>${esc(classBy(currentClass)?.name||'暂无班级')}</strong><span class="muted">${state.teachers.length?'点击格子添加老师，可同时添加多位':'可先安排自习|通关、周测或体活；安排老师课程时请先导入老师和学科'}</span><span class="spacer"></span><button class="btn small" data-act="add-class">＋ 添加班级 / 1v1</button><button class="btn small" data-act="rename-class" ${currentClass?'':'disabled'}>改名</button><button class="btn small danger" data-act="delete-class" ${currentClass?'':'disabled'}>删除</button></div>${currentClass?classSchedule()+summary('class'):'<div class="empty">请先添加班级或 1v1。</div>'}</section>`;
+  content.innerHTML=`<section class="card"><div class="tabs">${state.classes.map(c=>`<button class="tab ${c.id===currentClass?'active':''}" data-class="${esc(c.id)}" draggable="true" title="拖动排序；也可按住 Shift 和左右方向键调整顺序">${esc(c.name)}</button>`).join('')}</div><div class="toolbar sectionbar"><strong>${esc(classBy(currentClass)?.name||'暂无班级')}</strong><span class="muted">${state.teachers.length?'点击格子添加老师，可同时添加多位':'可先安排自习|通关、周测或体活；安排老师课程时请先导入老师和学科'}</span><span class="spacer"></span><button class="btn small" data-act="add-class">＋ 添加班级 / 1v1</button><button class="btn small" data-act="rename-class" ${currentClass?'':'disabled'}>改名</button><button class="btn small danger" data-act="delete-class" ${currentClass?'':'disabled'}>删除</button></div>${currentClass?classSchedule()+summary('class'):'<div class="empty">请先添加班级或 1v1。</div>'}</section>`;
  }else if(page==='teacher'){
   top('老师课表','点击格子安排班级或 1v1；按住 Control 拖动可复制');if(!teacherBy(currentTeacher))currentTeacher=state.teachers[0]?.id||'';
   content.innerHTML=`<section class="card"><div class="toolbar sectionbar"><label for="teacher-select">选择老师</label><select id="teacher-select">${state.teachers.map(t=>`<option value="${esc(t.id)}" ${t.id===currentTeacher?'selected':''}>${esc(t.name)} · ${esc(t.subject)}</option>`).join('')}</select><span class="spacer"></span><button class="btn" data-act="manage-teachers">管理 / 批量导入老师</button></div>${currentTeacher?schedule('teacher')+summary('teacher'):'<div class="empty">还没有老师。点击上方按钮，批量添加姓名和学科。</div>'}</section>`;
@@ -94,6 +94,24 @@ function suggest(){const input=document.getElementById('teacher-search');if(!inp
 function renderTeachers(){modalState={kind:'teachers'};showModal(`<h2>管理老师</h2><p class="muted">每位老师需要姓名和学科。支持批量粘贴或导入 Excel / CSV。</p><div class="teacher-list">${state.teachers.map(t=>`<div class="teacher-row"><span><strong>${esc(t.name)}</strong>　${esc(t.subject)}</span><span><button class="btn small" data-edit-teacher="${esc(t.id)}">编辑</button> <button class="btn small danger" data-delete-teacher="${esc(t.id)}">删除</button></span></div>`).join('')||'<p class="muted">还没有老师</p>'}</div><div class="field"><label for="teacher-paste">批量添加（每行：姓名，学科）</label><textarea id="teacher-paste" rows="4" placeholder="张老师，物理&#10;李老师，政治"></textarea></div><div class="modal-actions"><button class="btn" data-act="teacher-file">导入 Excel / CSV</button><button class="btn" data-act="close">完成</button><button class="btn primary" data-act="teacher-paste">添加</button></div>`)}
 function addTeachers(rows){let errors=[],added=0;for(let i=0;i<rows.length;i++){let [name,subject]=rows[i].map(v=>String(v??'').trim());if(!name&&!subject)continue;if(i===0&&/^(姓名|老师姓名|教师姓名|老师|教师)$/.test(name)&&/学科|科目/.test(subject))continue;if(!name||!subject){errors.push(`第 ${i+1} 行缺少姓名或学科`);continue}if(/[|｜\n\r]/.test(name+subject)){errors.push(`第 ${i+1} 行含有不支持的竖线或换行`);continue}if(state.teachers.some(t=>t.name===name)){errors.push(`“${name}”已存在，姓名不能重复`);continue}state.teachers.push({id:id(),name,subject});added++}if(added){save();currentTeacher ||= state.teachers[0].id}alert(`已添加 ${added} 位老师。${errors.length?'\n'+errors.join('\n'):''}`);render();renderTeachers()}
 function fileToRows(file){return file.arrayBuffer().then(buf=>{let wb=XLSX.read(buf,{type:'array'});return XLSX.utils.sheet_to_json(wb.Sheets[wb.SheetNames[0]],{header:1,defval:'',raw:false}).map(row=>[row[0],row[1]])})}
+
+// Reorder only class IDs; lessons continue to refer to the same class.
+let draggedClass=null;
+function clearClassDrop(){document.querySelectorAll('.class-dragging,.class-drop-before,.class-drop-after').forEach(el=>el.classList.remove('class-dragging','class-drop-before','class-drop-after'))}
+function moveClass(source,target,after){
+ const from=state.classes.findIndex(c=>c.id===source), original=state.classes.map(c=>c.id).join('\0');
+ if(from<0||!state.classes.some(c=>c.id===target))return;
+ const [item]=state.classes.splice(from,1);const dest=state.classes.findIndex(c=>c.id===target);
+ if(dest<0){state.classes.splice(from,0,item);return}
+ state.classes.splice(dest+(after?1:0),0,item);
+ if(state.classes.map(c=>c.id).join('\0')===original)return;
+ const scroll=document.querySelector('.tabs')?.scrollLeft||0;save();render();const tabs=document.querySelector('.tabs');if(tabs)tabs.scrollLeft=scroll;
+}
+document.addEventListener('dragstart',e=>{const tab=e.target.closest('[data-class]');if(!tab||copyDrag||e.ctrlKey)return;e.dataTransfer.effectAllowed='move';e.dataTransfer.setData('text/plain',tab.dataset.class);draggedClass=tab.dataset.class;tab.classList.add('class-dragging')});
+document.addEventListener('dragover',e=>{const tab=e.target.closest('[data-class]');if(!draggedClass||!tab||copyDrag)return;e.preventDefault();e.dataTransfer.dropEffect='move';clearClassDrop();const r=tab.getBoundingClientRect();tab.classList.add(e.clientX<r.left+r.width/2?'class-drop-before':'class-drop-after')});
+document.addEventListener('drop',e=>{const tab=e.target.closest('[data-class]');if(!draggedClass||!tab||copyDrag)return;e.preventDefault();const r=tab.getBoundingClientRect(),source=draggedClass;draggedClass=null;clearClassDrop();moveClass(source,tab.dataset.class,e.clientX>=r.left+r.width/2)});
+document.addEventListener('dragend',()=>{draggedClass=null;clearClassDrop()});
+document.addEventListener('keydown',e=>{const tab=e.target.closest('[data-class]');if(!tab||!e.shiftKey||!['ArrowLeft','ArrowRight'].includes(e.key)||copyDrag)return;const i=state.classes.findIndex(c=>c.id===tab.dataset.class),next=i+(e.key==='ArrowLeft'?-1:1);if(i<0||next<0||next>=state.classes.length)return;e.preventDefault();const source=tab.dataset.class;moveClass(source,state.classes[next].id,e.key==='ArrowRight');document.querySelectorAll('[data-class]').forEach(el=>{if(el.dataset.class===source)el.focus()})});
 
 // Hold Control while dragging a populated small-period cell to copy its courses.
 let copyDrag=null, copyCanceled=false, ignoreCopyClickUntil=0;
@@ -228,4 +246,6 @@ function mergeUniversal(data,source){
 }
 document.getElementById('import-file').addEventListener('change',async e=>{let f=e.target.files[0];e.target.value='';if(!f)return;try{let imported=await IO.importExcel(f);if(imported.__universal){if(!confirm(`确定导入“${f.name}”？通用课表会合并到当前数据，无法确定的信息会标记为待确认。建议先导出备份。`))return;let count=mergeUniversal(imported,f.name);save();render();alert(`导入完成，新增 ${count} 条小节课程。请核对老师、班级名称和待确认内容。`)}else{if(!confirm(`确定导入“${f.name}”？当前课表和老师资料将被替换，请先导出备份。`))return;state=imported;save();render();alert('导入完成。')}currentClass=state.classes[0]?.id||'';currentTeacher=state.teachers[0]?.id||'';render()}catch(err){alert('导入失败：'+err.message)}});
 render();
+window.TimetableCloud?.init({getState:()=>structuredClone(state),replaceState:value=>{localStorage.setItem(KEY,JSON.stringify(value));state=value;currentClass=state.classes[0]?.id||'';currentTeacher=state.teachers[0]?.id||'';closeModal();render()}});
+window.TimetableEditLog?.init(()=>state);
 })();
